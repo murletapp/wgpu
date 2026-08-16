@@ -78,6 +78,19 @@ impl<T: StorageItem> FutureId<'_, T> {
 }
 
 impl<T: StorageItem> Registry<T> {
+    /// Free an id handed out by [`Self::prepare`] that will never be assigned.
+    ///
+    /// Dropping a `FutureId` without either calling [`FutureId::assign`] or
+    /// returning it here permanently leaks its index: `IdentityValues::alloc`
+    /// never hands the index out again, and the registry's storage vector grows
+    /// to cover every index ever allocated, so any code path that abandons ids
+    /// at a steady rate leaks memory without bound.
+    pub(crate) fn cancel(&self, fid: FutureId<'_, T>) {
+        self.identity.free(fid.id);
+    }
+}
+
+impl<T: StorageItem> Registry<T> {
     pub(crate) fn prepare(&self, id_in: Option<Id<T::Marker>>) -> FutureId<'_, T> {
         FutureId {
             id: match id_in {

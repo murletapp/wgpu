@@ -448,7 +448,13 @@ impl Global {
 
         let fid = self.hub.textures.prepare(texture_id_in);
 
-        let output = surface.get_current_texture()?;
+        let output = match surface.get_current_texture() {
+            Ok(output) => output,
+            Err(err) => {
+                self.hub.textures.cancel(fid);
+                return Err(err);
+            }
+        };
 
         #[cfg(feature = "trace")]
         if let Some(present) = surface.presentation.lock().as_ref() {
@@ -463,7 +469,18 @@ impl Global {
         }
 
         let status = output.status;
-        let texture_id = output.texture.map(|texture| fid.assign(texture));
+        // An acquire that returns no texture (Timeout, Outdated, Lost,
+        // Occluded) must return the prepared id, or it leaks: an application
+        // polling an occluded surface at display rate burns ~60 ids per
+        // second, growing the texture registry's storage vector without
+        // bound.
+        let texture_id = match output.texture {
+            Some(texture) => Some(fid.assign(texture)),
+            None => {
+                self.hub.textures.cancel(fid);
+                None
+            }
+        };
 
         Ok(SurfaceOutput {
             status,
